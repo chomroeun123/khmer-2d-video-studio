@@ -537,8 +537,18 @@
       if (generatedAudioUrl) { URL.revokeObjectURL(generatedAudioUrl); generatedAudioUrl = null; }
       audioFileUrl = URL.createObjectURL(f);
       ttsPlayer.src = audioFileUrl;
+      ttsPlayer.muted = false;
+      ttsPlayer.volume = 1.0;
       ttsPlayer.style.display = 'block';
       statusBox.textContent = '🎵 បានភ្ជាប់សំឡេង៖ ' + f.name;
+      ttsPlayer.onloadedmetadata = () => {
+        const d = ttsPlayer.duration;
+        if (Number.isFinite(d) && d > 0) {
+          applyAutoDuration(d);
+          const target = Math.max(4, Math.ceil(d + 0.6));
+          statusBox.textContent = `🎵 បានភ្ជាប់សំឡេង៖ ${f.name} (${d.toFixed(1)}s) — ប្ដូររយៈពេលទៅ ${target}s!`;
+        }
+      };
     });
 
     function buildScriptFromInputs() {
@@ -834,14 +844,30 @@
       ctx.fill();
       cursorY += isWide ? 36 : 52;
 
-      // Bullet Cards (staggered)
+      // Bullet Cards (staggered, auto-height so text never gets clipped)
       const bullets = (bulletsInput.value || '').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 4);
-      const cardH = isWide ? 74 : 110;
+      const baseCardH = isWide ? 74 : 110;
       const cardGap = isWide ? 16 : 22;
+      const footerReserve = (ctaInput.value || '').trim() ? (isWide ? 136 : 220) : (isWide ? 48 : 80);
+      const maxBottomY = H - footerReserve;
+      const bFontSize = isWide ? 26 : 28;
+      const bLineH = isWide ? 36 : 42;
+      const bPadY = isWide ? 18 : 26;
+      const bf = `700 ${bFontSize}px "Noto Sans Khmer", "Inter", sans-serif`;
+
       bullets.forEach((b, i) => {
         const startT = 0.55 + i * 0.45;
         const p = easeOutCubic(clamp((t - startT) / 0.5, 0, 1));
         if (p <= 0) return;
+
+        let bLines = wrapText(b, maxW - 96, bf);
+        const availH = Math.max(baseCardH, maxBottomY - cursorY);
+        const maxLines = Math.max(1, Math.floor((availH - bPadY * 2) / bLineH));
+        if (bLines.length > maxLines) {
+          bLines = bLines.slice(0, maxLines);
+        }
+        const cardH = Math.max(baseCardH, bLines.length * bLineH + bPadY * 2);
+
         ctx.save();
         ctx.globalAlpha = p;
         ctx.translate((1 - p) * -36, 0);
@@ -866,17 +892,16 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(String(i + 1), nx + 21, ny + 22);
 
-        // Text
+        // Text (render all wrapped lines centered vertically)
+        ctx.font = bf;
         ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         ctx.fillStyle = th.text;
-        const bf = `700 ${isWide ? 26 : 28}px "Noto Sans Khmer", "Inter", sans-serif`;
-        const bLines = wrapText(b, maxW - 96, bf);
-        if (bLines.length === 1) {
-          ctx.fillText(bLines[0], nx + 58, cursorY + cardH / 2 + 1);
-        } else {
-          ctx.fillText(bLines[0], nx + 58, cursorY + cardH / 2 - 16);
-          ctx.fillText(bLines[1], nx + 58, cursorY + cardH / 2 + 18);
-        }
+        const totalTextH = (bLines.length - 1) * bLineH;
+        const firstY = cursorY + cardH / 2 - totalTextH / 2 + 1;
+        bLines.forEach((ln, idx) => {
+          ctx.fillText(ln, nx + 58, firstY + idx * bLineH);
+        });
         ctx.restore();
         cursorY += cardH + cardGap;
       });
